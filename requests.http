@@ -1,0 +1,42 @@
+### 1. Усі продажі
+GET http://localhost:8080/sales
+Accept: application/json
+
+### 2. Фільтр за регіоном
+GET http://localhost:8080/sales?region=Центр
+Accept: application/json
+
+### 3. Фільтр за менеджером
+GET http://localhost:8080/sales?manager=Іваненко
+Accept: application/json
+
+### 4. Фільтр за регіоном + менеджером
+GET http://localhost:8080/sales?region=Центр&manager=Іваненко
+Accept: application/json
+
+### 5. Додати продаж
+POST http://localhost:8080/sales
+Content-Type: application/json
+
+{
+  "product": "Ноутбук Acer",
+  "region": "Центр",
+  "manager": "Іваненко",
+  "amount": 29999.99,
+  "date": "2025-03-29"
+}
+
+### 6. PDF за березень 2025
+GET http://localhost:8080/reports/sales.pdf?month=2025-03
+
+### 7. Відправити PDF на email
+POST http://localhost:8080/reports/email
+Content-Type: application/json
+
+{
+  "month": "2025-03",
+  "recipients": ["illia.23ivanenko@gmail.com"]
+}
+
+### 8. Email у форматі Variant A: місяць у query + список одержувачів
+POST http://localhost:8080/reports/email?month=2025-03&to=illia.23ivanenko@gmail.com

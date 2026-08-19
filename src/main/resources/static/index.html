@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Генератор PDF-звітів</title>
+    <style>
+        body{font-family:Arial,sans-serif;max-width:1100px;margin:30px auto;padding:0 18px;color:#202124;background:#f7f8fa}
+        h1{margin-bottom:6px}.muted{color:#666}.card{background:#fff;padding:18px;margin:16px 0;border-radius:10px;box-shadow:0 1px 5px #ddd}
+        table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background:#f0f2f5}
+        input,button{padding:9px;margin:4px;border:1px solid #bbb;border-radius:6px}button{cursor:pointer;background:#fff}
+        .ok{color:#087f23}.err{color:#b00020}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    </style>
+</head>
+<body>
+<h1>ПЗ-2 — Генератор PDF-звітів</h1>
+<p class="muted">REST API → PDFBox → Email → Scheduler</p>
+
+<div class="card">
+    <h2>Продажі</h2>
+    <div class="actions">
+        <input id="region" placeholder="Регіон, наприклад Центр">
+        <input id="manager" placeholder="Менеджер, наприклад Іваненко">
+        <button onclick="loadSales()">Оновити</button>
+    </div>
+    <div id="status" class="muted">Завантаження...</div>
+    <table>
+        <thead><tr><th>ID</th><th>Товар</th><th>Регіон</th><th>Менеджер</th><th>Сума</th><th>Дата</th></tr></thead>
+        <tbody id="rows"></tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>PDF-звіт</h2>
+    <input id="month" type="month" value="2025-03">
+    <button onclick="openPdf()">Відкрити PDF</button>
+</div>
+
+<div class="card">
+    <h2>Швидкі API</h2>
+    <p><code>GET /sales</code> — всі продажі</p>
+    <p><code>GET /sales?region=Центр</code> — фільтр за регіоном</p>
+    <p><code>GET /sales?manager=Іваненко</code> — фільтр за менеджером</p>
+    <p><code>GET /reports/sales.pdf?month=2025-03</code> — PDF</p>
+    <p><code>POST /reports/email</code> — PDF на email</p>
+</div>
+<script>
+async function loadSales(){
+    const region=document.getElementById('region').value.trim();
+    const manager=document.getElementById('manager').value.trim();
+    const params=new URLSearchParams(); if(region)params.set('region',region); if(manager)params.set('manager',manager);
+    try{
+      const r=await fetch('/sales?'+params.toString());
+      const data=await r.json();
+      document.getElementById('rows').innerHTML=data.map(s=>`<tr><td>${s.id}</td><td>${s.product}</td><td>${s.region}</td><td>${s.manager}</td><td>${s.amount} грн</td><td>${s.date}</td></tr>`).join('');
+      document.getElementById('status').textContent=`Знайдено: ${data.length}`; document.getElementById('status').className='ok';
+    }catch(e){document.getElementById('status').textContent='Помилка: '+e;document.getElementById('status').className='err';}
+}
+function openPdf(){const m=document.getElementById('month').value; if(m)window.open('/reports/sales.pdf?month='+encodeURIComponent(m),'_blank');}
+loadSales();
+</script>
+</body>
+</html>

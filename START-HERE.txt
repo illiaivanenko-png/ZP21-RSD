@@ -1,0 +1,19 @@
+ПРОЄКТ ПЗ-2 — ЗАПУСК
+
+1. Відкрий цю папку в IntelliJ IDEA.
+2. Дочекайся Maven import.
+3. Відкрий:
+   src/main/java/com/example/salesreport/SalesReportApplication.java
+4. Run.
+5. Відкрий браузер:
+   http://localhost:8080/
+
+Перевірки:
+GET http://localhost:8080/sales
+GET http://localhost:8080/sales?region=Центр
+GET http://localhost:8080/sales?manager=Іваненко
+GET http://localhost:8080/reports/sales.pdf?month=2025-03
+
+POST /sales і POST /reports/email — готові у requests.http.
+
+Для Gmail потрібні MAIL_USERNAME, MAIL_PASSWORD (Google App Password), MAIL_FROM і REPORT_RECIPIENTS.
