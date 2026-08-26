@@ -3,7 +3,7 @@ GET http://localhost:8080/sales
 Accept: application/json
 
 ### 2. Фільтр за регіоном
-GET http://localhost:8080/sales?region=Центр
+GET http://localhost:8080/sales?region=Північ
 Accept: application/json
 
 ### 3. Фільтр за менеджером

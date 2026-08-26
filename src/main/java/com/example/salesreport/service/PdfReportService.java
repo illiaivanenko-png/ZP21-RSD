@@ -28,6 +28,9 @@ public class PdfReportService {
     private static final float ROW_H = 17;
     private static final int ROWS_PER_PAGE = 22;
 
+    private static final float PAGE_WIDTH = PDRectangle.A4.getWidth();
+    private static final float PAGE_HEIGHT = PDRectangle.A4.getHeight();
+
     private static final DateTimeFormatter DATE =
             DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
@@ -46,7 +49,11 @@ public class PdfReportService {
         LocalDate from = month.atDay(1);
         LocalDate to = month.atEndOfMonth();
 
-        return generate(from, to, "Період: " + month);
+        return generate(
+                from,
+                to,
+                "Період: " + month
+        );
     }
 
     // =========================================================
@@ -62,10 +69,10 @@ public class PdfReportService {
         }
 
         String period =
-                "Період: " +
-                        DATE.format(from) +
-                        " – " +
-                        DATE.format(to);
+                "Період: "
+                        + DATE.format(from)
+                        + " – "
+                        + DATE.format(to);
 
         return generate(from, to, period);
     }
@@ -77,7 +84,8 @@ public class PdfReportService {
     private byte[] generate(
             LocalDate from,
             LocalDate to,
-            String periodText) {
+            String periodText
+    ) {
 
         List<Sale> sales = saleService.find(null, null)
                 .stream()
@@ -93,6 +101,10 @@ public class PdfReportService {
             PDFont font = loadFont(document);
             PDFont bold = font;
 
+            // =================================================
+            // 1. Сторінки з таблицею
+            // =================================================
+
             int totalTablePages = Math.max(
                     1,
                     (int) Math.ceil(
@@ -100,12 +112,7 @@ public class PdfReportService {
                     )
             );
 
-            float lastY = 0;
             int index = 0;
-
-            // =================================================
-            // Таблиця
-            // =================================================
 
             for (int pageNo = 0;
                  pageNo < totalTablePages;
@@ -114,13 +121,15 @@ public class PdfReportService {
                 PDPage page = new PDPage(PDRectangle.A4);
                 document.addPage(page);
 
-                try (
-                        PDPageContentStream cs =
-                                new PDPageContentStream(document, page)
-                ) {
+                try (PDPageContentStream cs =
+                             new PDPageContentStream(document, page)) {
 
                     float y =
-                            PDRectangle.A4.getHeight() - MARGIN;
+                            PAGE_HEIGHT - MARGIN;
+
+                    // -----------------------------------------
+                    // Заголовок тільки на першій сторінці
+                    // -----------------------------------------
 
                     if (pageNo == 0) {
 
@@ -133,12 +142,6 @@ public class PdfReportService {
                                 y
                         );
 
-                        y = drawTableHeading(
-                                cs,
-                                font,
-                                y
-                        );
-
                     } else {
 
                         write(
@@ -147,15 +150,25 @@ public class PdfReportService {
                                 11,
                                 MARGIN,
                                 y,
-                                "1. Деталізація продажів (продовження)"
+                                "ЗВІТ ПРО ПРОДАЖІ — продовження"
                         );
 
-                        y = drawTableHeading(
-                                cs,
-                                font,
-                                y - 18
-                        );
+                        y -= 25;
                     }
+
+                    // -----------------------------------------
+                    // Заголовок таблиці
+                    // -----------------------------------------
+
+                    y = drawTableHeading(
+                            cs,
+                            font,
+                            y
+                    );
+
+                    // -----------------------------------------
+                    // Рядки таблиці
+                    // -----------------------------------------
 
                     int end = Math.min(
                             index + ROWS_PER_PAGE,
@@ -174,45 +187,28 @@ public class PdfReportService {
 
                         y -= ROW_H;
                     }
-
-                    lastY = y;
                 }
             }
 
             // =================================================
-            // Підсумки + діаграма
+            // 2. Окрема сторінка з підсумками
             // =================================================
 
-            PDPage lastPage =
-                    document.getPage(
-                            document.getNumberOfPages() - 1
-                    );
+            PDPage summaryPage =
+                    new PDPage(PDRectangle.A4);
+
+            document.addPage(summaryPage);
 
             float summaryY =
-                    lastY > 360 ? lastY : 390;
+                    PAGE_HEIGHT - MARGIN;
 
-            if (lastY <= 360) {
+            try (PDPageContentStream cs =
+                         new PDPageContentStream(
+                                 document,
+                                 summaryPage
+                         )) {
 
-                lastPage = new PDPage(PDRectangle.A4);
-
-                document.addPage(lastPage);
-
-                summaryY =
-                        PDRectangle.A4.getHeight() - MARGIN;
-            }
-
-            try (
-                    PDPageContentStream cs =
-                            new PDPageContentStream(
-                                    document,
-                                    lastPage,
-                                    PDPageContentStream.AppendMode.APPEND,
-                                    true,
-                                    true
-                            )
-            ) {
-
-                drawSummaryAndChart(
+                summaryY = drawSummary(
                         cs,
                         font,
                         sales,
@@ -221,23 +217,46 @@ public class PdfReportService {
             }
 
             // =================================================
-            // Нумерація сторінок
+            // 3. ОКРЕМА сторінка для діаграми
+            // =================================================
+
+            PDPage chartPage =
+                    new PDPage(PDRectangle.A4);
+
+            document.addPage(chartPage);
+
+            try (PDPageContentStream cs =
+                         new PDPageContentStream(
+                                 document,
+                                 chartPage
+                         )) {
+
+                Map<String, BigDecimal> byRegion =
+                        calculateByRegion(sales);
+
+                drawChartPage(
+                        cs,
+                        font,
+                        byRegion
+                );
+            }
+
+            // =================================================
+            // 4. Нумерація сторінок
             // =================================================
 
             int pages = document.getNumberOfPages();
 
             for (int i = 0; i < pages; i++) {
 
-                try (
-                        PDPageContentStream cs =
-                                new PDPageContentStream(
-                                        document,
-                                        document.getPage(i),
-                                        PDPageContentStream.AppendMode.APPEND,
-                                        true,
-                                        true
-                                )
-                ) {
+                try (PDPageContentStream cs =
+                             new PDPageContentStream(
+                                     document,
+                                     document.getPage(i),
+                                     PDPageContentStream.AppendMode.APPEND,
+                                     true,
+                                     true
+                             )) {
 
                     write(
                             cs,
@@ -267,7 +286,7 @@ public class PdfReportService {
     }
 
     // =========================================================
-    // Шрифт
+    // Завантаження шрифту
     // =========================================================
 
     private PDFont loadFont(PDDocument document)
@@ -286,7 +305,7 @@ public class PdfReportService {
     }
 
     // =========================================================
-    // Заголовок
+    // Заголовок звіту
     // =========================================================
 
     private float drawTitle(
@@ -307,7 +326,7 @@ public class PdfReportService {
                 "ЗВІТ ПРО ПРОДАЖІ"
         );
 
-        y -= 24;
+        y -= 26;
 
         write(
                 cs,
@@ -318,7 +337,7 @@ public class PdfReportService {
                 periodText
         );
 
-        y -= 17;
+        y -= 18;
 
         write(
                 cs,
@@ -351,7 +370,7 @@ public class PdfReportService {
                         + money(total)
         );
 
-        return y - 22;
+        return y - 25;
     }
 
     // =========================================================
@@ -441,7 +460,7 @@ public class PdfReportService {
     }
 
     // =========================================================
-    // Дані рядка
+    // Дані одного продажу
     // =========================================================
 
     private String[] row(Sale sale) {
@@ -449,8 +468,8 @@ public class PdfReportService {
         return new String[]{
                 String.valueOf(sale.id()),
                 truncate(sale.product(), 21),
-                sale.region(),
-                sale.manager(),
+                truncate(sale.region(), 12),
+                truncate(sale.manager(), 14),
                 money(sale.amount()),
                 DATE.format(sale.date())
         };
@@ -460,7 +479,7 @@ public class PdfReportService {
     // Підсумки
     // =========================================================
 
-    private void drawSummaryAndChart(
+    private float drawSummary(
             PDPageContentStream cs,
             PDFont font,
             List<Sale> sales,
@@ -470,34 +489,19 @@ public class PdfReportService {
         write(
                 cs,
                 font,
-                11,
+                15,
                 MARGIN,
                 y,
-                "2. Підсумки за регіонами та менеджерами"
+                "2. ПІДСУМКИ"
         );
 
-        y -= 18;
+        y -= 32;
 
         Map<String, BigDecimal> byRegion =
-                new LinkedHashMap<>();
+                calculateByRegion(sales);
 
         Map<String, BigDecimal> byManager =
-                new LinkedHashMap<>();
-
-        for (Sale sale : sales) {
-
-            byRegion.merge(
-                    sale.region(),
-                    sale.amount(),
-                    BigDecimal::add
-            );
-
-            byManager.merge(
-                    sale.manager(),
-                    sale.amount(),
-                    BigDecimal::add
-            );
-        }
+                calculateByManager(sales);
 
         // =====================================================
         // Регіони
@@ -506,43 +510,43 @@ public class PdfReportService {
         write(
                 cs,
                 font,
-                9.5f,
+                11,
                 MARGIN,
                 y,
-                "За регіонами:"
+                "Продажі за регіонами"
         );
 
-        y -= 14;
+        y -= 22;
 
         if (byRegion.isEmpty()) {
 
             write(
                     cs,
                     font,
-                    8.5f,
-                    MARGIN + 8,
+                    9,
+                    MARGIN + 10,
                     y,
                     "За вибраний період продажів немає."
             );
 
-            y -= 14;
+            y -= 20;
 
         } else {
 
-            for (var e : byRegion.entrySet()) {
+            for (var entry : byRegion.entrySet()) {
 
                 write(
                         cs,
                         font,
-                        8.5f,
-                        MARGIN + 8,
+                        9,
+                        MARGIN + 10,
                         y,
-                        e.getKey()
+                        entry.getKey()
                                 + ": "
-                                + money(e.getValue())
+                                + money(entry.getValue())
                 );
 
-                y -= 13;
+                y -= 18;
             }
         }
 
@@ -550,97 +554,107 @@ public class PdfReportService {
         // Менеджери
         // =====================================================
 
-        y -= 3;
+        y -= 15;
 
         write(
                 cs,
                 font,
-                9.5f,
+                11,
                 MARGIN,
                 y,
-                "За менеджерами:"
+                "Продажі за менеджерами"
         );
 
-        y -= 14;
+        y -= 22;
 
         if (byManager.isEmpty()) {
 
             write(
                     cs,
                     font,
-                    8.5f,
-                    MARGIN + 8,
+                    9,
+                    MARGIN + 10,
                     y,
                     "Немає даних."
             );
 
-            y -= 14;
-
         } else {
 
-            for (var e : byManager.entrySet()) {
+            for (var entry : byManager.entrySet()) {
 
                 write(
                         cs,
                         font,
-                        8.5f,
-                        MARGIN + 8,
+                        9,
+                        MARGIN + 10,
                         y,
-                        e.getKey()
+                        entry.getKey()
                                 + ": "
-                                + money(e.getValue())
+                                + money(entry.getValue())
                 );
 
-                y -= 13;
+                y -= 18;
             }
         }
 
-        // =====================================================
-        // Діаграма
-        // =====================================================
-
-        y -= 8;
-
-        drawChart(
-                cs,
-                font,
-                byRegion,
-                MARGIN,
-                Math.max(120, y)
-        );
+        return y;
     }
 
     // =========================================================
-    // Стовпчикова діаграма
+    // Сторінка діаграми
     // =========================================================
 
-    private void drawChart(
+    private void drawChartPage(
             PDPageContentStream cs,
             PDFont font,
-            Map<String, BigDecimal> values,
-            float x,
-            float y
+            Map<String, BigDecimal> values
     ) throws IOException {
+
+        float titleY =
+                PAGE_HEIGHT - MARGIN;
 
         write(
                 cs,
                 font,
-                10,
-                x,
-                y,
-                "3. Діаграма обсягів продажів за регіонами"
+                15,
+                MARGIN,
+                titleY,
+                "3. ДІАГРАМА ОБСЯГІВ ПРОДАЖІВ ЗА РЕГІОНАМИ"
         );
 
-        y -= 18;
+        float chartX = MARGIN;
+        float chartY = 250;
 
-        float chartW = 500;
-        float chartH = 90;
+        float chartW = PAGE_WIDTH - (MARGIN * 2);
+        float chartH = 350;
 
-        cs.moveTo(x, y);
-        cs.lineTo(x + chartW, y);
+        // -----------------------------------------------------
+        // Вертикальна вісь
+        // -----------------------------------------------------
+
+        cs.moveTo(chartX, chartY);
+        cs.lineTo(chartX, chartY + chartH);
+        cs.stroke();
+
+        // -----------------------------------------------------
+        // Горизонтальна вісь
+        // -----------------------------------------------------
+
+        cs.moveTo(chartX, chartY);
+        cs.lineTo(chartX + chartW, chartY);
         cs.stroke();
 
         if (values.isEmpty()) {
+
+            write(
+                    cs,
+                    font,
+                    10,
+                    chartX + 20,
+                    chartY + chartH / 2,
+                    "За вибраний період продажів немає."
+            );
+
             return;
         }
 
@@ -650,59 +664,153 @@ public class PdfReportService {
                         .max(BigDecimal::compareTo)
                         .orElse(BigDecimal.ONE);
 
+        if (max.signum() == 0) {
+            max = BigDecimal.ONE;
+        }
+
+        int count = values.size();
+
         float slot =
-                chartW / values.size();
+                chartW / count;
 
-        int i = 0;
+        float barWidth =
+                Math.min(
+                        80,
+                        slot * 0.55f
+                );
 
-        for (var e : values.entrySet()) {
+        int index = 0;
 
-            float h =
-                    max.signum() == 0
-                            ? 0
-                            : chartH
-                            * e.getValue().floatValue()
-                            / max.floatValue();
+        for (var entry : values.entrySet()) {
 
-            float bx =
-                    x + i * slot + 10;
+            float value =
+                    entry.getValue().floatValue();
 
-            float bw =
-                    Math.max(25, slot - 20);
+            float barHeight =
+                    chartH * value / max.floatValue();
+
+            float center =
+                    chartX
+                            + slot * index
+                            + slot / 2;
+
+            float barX =
+                    center - barWidth / 2;
+
+            // -------------------------------------------------
+            // Стовпчик
+            // -------------------------------------------------
 
             cs.addRect(
-                    bx,
-                    y,
-                    bw,
-                    h
+                    barX,
+                    chartY,
+                    barWidth,
+                    Math.max(1, barHeight)
             );
 
-            cs.stroke();
+            cs.fill();
+
+            // -------------------------------------------------
+            // Значення
+            // -------------------------------------------------
+
+            String valueText =
+                    compactMoney(entry.getValue());
+
+            float valueWidth =
+                    getTextWidth(
+                            font,
+                            8,
+                            valueText
+                    );
 
             write(
                     cs,
                     font,
-                    6.5f,
-                    bx,
-                    y - 11,
-                    truncate(e.getKey(), 12)
+                    8,
+                    center - valueWidth / 2,
+                    chartY + barHeight + 10,
+                    valueText
             );
+
+            // -------------------------------------------------
+            // Назва регіону
+            // -------------------------------------------------
+
+            String region =
+                    truncate(
+                            entry.getKey(),
+                            14
+                    );
+
+            float regionWidth =
+                    getTextWidth(
+                            font,
+                            8,
+                            region
+                    );
 
             write(
                     cs,
                     font,
-                    6.5f,
-                    bx,
-                    y + h + 4,
-                    compactMoney(e.getValue())
+                    8,
+                    center - regionWidth / 2,
+                    chartY - 18,
+                    region
             );
 
-            i++;
+            index++;
         }
     }
 
     // =========================================================
-    // Запис тексту
+    // Розрахунок по регіонах
+    // =========================================================
+
+    private Map<String, BigDecimal> calculateByRegion(
+            List<Sale> sales
+    ) {
+
+        Map<String, BigDecimal> result =
+                new LinkedHashMap<>();
+
+        for (Sale sale : sales) {
+
+            result.merge(
+                    sale.region(),
+                    sale.amount(),
+                    BigDecimal::add
+            );
+        }
+
+        return result;
+    }
+
+    // =========================================================
+    // Розрахунок по менеджерах
+    // =========================================================
+
+    private Map<String, BigDecimal> calculateByManager(
+            List<Sale> sales
+    ) {
+
+        Map<String, BigDecimal> result =
+                new LinkedHashMap<>();
+
+        for (Sale sale : sales) {
+
+            result.merge(
+                    sale.manager(),
+                    sale.amount(),
+                    BigDecimal::add
+            );
+        }
+
+        return result;
+    }
+
+    // =========================================================
+    // Виведення тексту
     // =========================================================
 
     private void write(
@@ -728,7 +836,26 @@ public class PdfReportService {
     }
 
     // =========================================================
-    // Гроші
+    // Ширина тексту
+    // =========================================================
+
+    private float getTextWidth(
+            PDFont font,
+            float fontSize,
+            String text
+    ) throws IOException {
+
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+
+        return font.getStringWidth(text)
+                / 1000f
+                * fontSize;
+    }
+
+    // =========================================================
+    // Формат грошей
     // =========================================================
 
     private String money(BigDecimal value) {
@@ -765,11 +892,14 @@ public class PdfReportService {
             return "";
         }
 
-        return text.length() <= max
-                ? text
-                : text.substring(
+        if (text.length() <= max) {
+            return text;
+        }
+
+        return text.substring(
                 0,
                 Math.max(0, max - 1)
-        ) + "…";
+        )
+                + "…";
     }
 }
